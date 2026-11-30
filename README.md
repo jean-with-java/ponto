@@ -57,7 +57,7 @@ ponto
 - Intervalo mínimo de 30min (apenas informativo).
 - Com 1 marcação, considera almoço das 12:00 às 12:30.
 - Com número par de marcações (em pausa), considera retorno no horário atual.
-- `-agora HH:MM` simula o horário atual.
+- `-agora HH:MM` (ou `-saida HH:MM`) simula o horário atual / de saída e mostra o saldo (horas negativas ou extras).
 
 ## Testes
 

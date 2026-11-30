@@ -123,3 +123,16 @@ func TestPersistencia(t *testing.T) {
 		t.Errorf("marcações carregadas = %v", got)
 	}
 }
+
+func TestFmtSaldo(t *testing.T) {
+	casos := map[time.Duration]string{
+		75 * time.Minute:  "+1h15",
+		-75 * time.Minute: "-1h15",
+		0:                 "0min",
+	}
+	for in, want := range casos {
+		if got := fmtSaldo(in); got != want {
+			t.Errorf("fmtSaldo(%v) = %s; esperado %s", in, got, want)
+		}
+	}
+}

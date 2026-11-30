@@ -28,9 +28,11 @@ type bloco struct {
 }
 
 func main() {
-	agoraFlag := flag.String("agora", "", "simula o horário atual (HH:MM), útil para testes")
+	var agoraFlag string
+	flag.StringVar(&agoraFlag, "agora", "", "simula o horário atual (HH:MM)")
+	flag.StringVar(&agoraFlag, "saida", "", "simula o horário de saída (HH:MM); mesmo que -agora")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "uso: ponto [-agora HH:MM] [HH:MM ...]")
+		fmt.Fprintln(os.Stderr, "uso: ponto [-agora|-saida HH:MM] [HH:MM ...]")
 		fmt.Fprintln(os.Stderr, "exemplo: ponto 07:44 12:43 13:19")
 		fmt.Fprintln(os.Stderr, "sem horários: reutiliza as últimas marcações válidas de hoje")
 	}
@@ -55,8 +57,8 @@ func main() {
 	}
 
 	agora := agoraAtual()
-	if *agoraFlag != "" {
-		agora, err = parseHora(*agoraFlag)
+	if agoraFlag != "" {
+		agora, err = parseHora(agoraFlag)
 		if err != nil {
 			erro("valor inválido em -agora: " + err.Error())
 		}
@@ -122,11 +124,12 @@ func main() {
 	}
 
 	linha("Saída prevista", fmtHora(saida))
-	if falta := saida - agora; falta > 0 {
+	if falta := saida - agora; falta >= 0 {
 		linha("Faltam", fmt.Sprintf("%s  (agora %s)", fmtDur(falta), fmtHora(agora)))
 	} else {
 		linha("Hora extra", fmt.Sprintf("%s  (agora %s)", fmtDur(-falta), fmtHora(agora)))
 	}
+	linha("Saldo se sair às "+fmtHora(agora), fmtSaldo(agora-saida))
 
 	for _, a := range avisos {
 		fmt.Println("* " + a)
@@ -327,6 +330,18 @@ func fmtDur(d time.Duration) string {
 		return fmt.Sprintf("%dh", h)
 	default:
 		return fmt.Sprintf("%dh%02d", h, m)
+	}
+}
+
+// fmtSaldo formata com sinal: +45min, -1h15, 0min.
+func fmtSaldo(d time.Duration) string {
+	switch {
+	case d > 0:
+		return "+" + fmtDur(d)
+	case d < 0:
+		return "-" + fmtDur(-d)
+	default:
+		return fmtDur(0)
 	}
 }
 
