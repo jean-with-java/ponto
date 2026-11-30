@@ -1,6 +1,8 @@
 package main
 
 import (
+	"flag"
+	"strings"
 	"testing"
 	"time"
 )
@@ -121,5 +123,37 @@ func TestPersistencia(t *testing.T) {
 	}
 	if len(got) != 3 || got[0] != "07:44" || got[2] != "13:19" {
 		t.Errorf("marcações carregadas = %v", got)
+	}
+}
+
+func TestSepararArgs(t *testing.T) {
+	casos := [][]string{
+		{"-agora", "17:00", "09:39", "12:32", "13:08"},
+		{"09:39", "12:32", "13:08", "-agora", "17:00"},
+		{"09:39", "-saida", "17:00", "12:32", "13:08"},
+		{"09:39", "12:32", "13:08", "-saida=17:00"},
+	}
+	for _, args := range casos {
+		fs := flag.NewFlagSet("teste", flag.ContinueOnError)
+		var agora string
+		fs.StringVar(&agora, "agora", "", "")
+		fs.StringVar(&agora, "saida", "", "")
+		got := separarArgs(fs, args)
+		if strings.Join(got, " ") != "09:39 12:32 13:08" || agora != "17:00" {
+			t.Errorf("%v: horários=%v agora=%q", args, got, agora)
+		}
+	}
+}
+
+func TestFmtSaldo(t *testing.T) {
+	casos := map[time.Duration]string{
+		75 * time.Minute:  "+1h15",
+		-75 * time.Minute: "-1h15",
+		0:                 "0min",
+	}
+	for in, want := range casos {
+		if got := fmtSaldo(in); got != want {
+			t.Errorf("fmtSaldo(%v) = %s; esperado %s", in, got, want)
+		}
 	}
 }
