@@ -36,9 +36,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "exemplo: ponto 07:44 12:43 13:19")
 		fmt.Fprintln(os.Stderr, "sem horários: reutiliza as últimas marcações válidas de hoje")
 	}
-	flag.Parse()
-
-	args := flag.Args()
+	args := separarArgs(flag.CommandLine, os.Args[1:])
 	reutilizado := false
 	if len(args) == 0 {
 		salvas, err := carregarUltimas()
@@ -195,6 +193,22 @@ func carregarUltimas() ([]string, error) {
 		return nil, fmt.Errorf("últimas marcações são de %s; informe as de hoje", d.Format("02/01"))
 	}
 	return reg.Marcacoes, nil
+}
+
+// separarArgs permite parâmetros em qualquer posição: o pacote flag para no
+// primeiro argumento que não é parâmetro, então guardamos esse argumento e
+// continuamos lendo o restante.
+func separarArgs(fs *flag.FlagSet, args []string) []string {
+	var horarios []string
+	for {
+		fs.Parse(args)
+		args = fs.Args()
+		if len(args) == 0 {
+			return horarios
+		}
+		horarios = append(horarios, args[0])
+		args = args[1:]
+	}
 }
 
 // resultado reúne tudo o que é exibido, para facilitar os testes.
