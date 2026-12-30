@@ -19,7 +19,7 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Testes
+      - name: Tests
         run: go test ./...
 
       - uses: goreleaser/goreleaser-action@v7

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -12,315 +13,323 @@ import (
 )
 
 const (
-	jornada         = 8 * time.Hour
-	intervaloMinimo = 30 * time.Minute
+	workday       = 8 * time.Hour
+	minimumBreak  = 30 * time.Minute
+	exitTolerance = 10 * time.Minute
 )
 
-// Almoço presumido quando só existe 1 marcação
+// Lunch assumed when there is only 1 punch
 var (
-	almocoPresumidoInicio = hm(12, 0)
-	almocoPresumidoFim    = hm(12, 30)
+	assumedLunchStart = hm(12, 0)
+	assumedLunchEnd   = hm(12, 30)
 )
 
-type bloco struct {
-	inicio, fim time.Duration // minutos desde 00:00
-	aberto      bool          // true = sem marcação de fim (ainda em andamento)
+type block struct {
+	start, end time.Duration // time since 00:00
+	open       bool          // true = no closing punch (still in progress)
 }
 
 func main() {
-	var agoraFlag string
-	flag.StringVar(&agoraFlag, "agora", "", "simula o horário atual (HH:MM)")
-	flag.StringVar(&agoraFlag, "saida", "", "simula o horário de saída (HH:MM); mesmo que -agora")
+	var nowFlag string
+	flag.StringVar(&nowFlag, "agora", "", tr("flag.now"))
+	flag.StringVar(&nowFlag, "saida", "", tr("flag.exit"))
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "uso: ponto [-agora|-saida HH:MM] [HH:MM ...]")
-		fmt.Fprintln(os.Stderr, "exemplo: ponto 07:44 12:43 13:19")
-		fmt.Fprintln(os.Stderr, "sem horários: reutiliza as últimas marcações válidas de hoje")
+		fmt.Fprintln(os.Stderr, tr("usage"))
 	}
-	args := separarArgs(flag.CommandLine, os.Args[1:])
-	reutilizado := false
+	args := splitArgs(flag.CommandLine, os.Args[1:])
+	reused := false
 	if len(args) == 0 {
-		salvas, err := carregarUltimas()
+		saved, err := loadLastPunches()
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "erro: "+err.Error())
+			fmt.Fprintln(os.Stderr, tr("error.prefix", err))
 			flag.Usage()
 			os.Exit(1)
 		}
-		args = salvas
-		reutilizado = true
+		args = saved
+		reused = true
 	}
 
-	marcacoes, err := parseMarcacoes(args)
+	punches, err := parsePunches(args)
 	if err != nil {
-		erro(err.Error())
+		fail(err.Error())
 	}
 
-	agora := agoraAtual()
-	if agoraFlag != "" {
-		agora, err = parseHora(agoraFlag)
+	now := currentTime()
+	if nowFlag != "" {
+		now, err = parseTime(nowFlag)
 		if err != nil {
-			erro("valor inválido em -agora: " + err.Error())
+			fail(tr("error.invalid_now", err))
 		}
 	}
 
-	ultima := marcacoes[len(marcacoes)-1]
-	if agora < ultima {
-		erro(fmt.Sprintf("a última marcação (%s) é posterior ao horário atual (%s)", fmtHora(ultima), fmtHora(agora)))
+	last := punches[len(punches)-1]
+	if now < last {
+		fail(tr("error.last_punch_after_now", fmtTime(last), fmtTime(now)))
 	}
 
-	if !reutilizado {
-		if err := salvarUltimas(marcacoes); err != nil {
-			fmt.Fprintln(os.Stderr, "aviso: não foi possível salvar as marcações: "+err.Error())
+	if !reused {
+		if err := saveLastPunches(punches); err != nil {
+			fmt.Fprintln(os.Stderr, tr("warning.save_failed", err))
 		}
 	}
 
-	var avisos []string
-	if reutilizado {
-		var hs []string
-		for _, m := range marcacoes {
-			hs = append(hs, fmtHora(m))
-		}
-		avisos = append(avisos, "Usando as últimas marcações de hoje: "+strings.Join(hs, " "))
-	}
-	r := calcular(marcacoes, agora)
-	if r.presumido {
-		avisos = append(avisos, fmt.Sprintf("Almoço ainda não marcado: cálculo considera intervalo de %s a %s.",
-			fmtHora(almocoPresumidoInicio), fmtHora(almocoPresumidoFim)))
-	}
-	if r.emPausa {
-		avisos = append(avisos, fmt.Sprintf("Em pausa desde %s: cálculo considera que você volta agora (%s).",
-			fmtHora(ultima), fmtHora(agora)))
-	}
-	presumido, intervalos, saida := r.presumido, r.intervalos, r.saida
+	r := calculate(punches, now)
 
-	// ---- Saída ----
-	if len(marcacoes) > 1 {
-		linha("Trabalhado até "+fmtHora(ultima), fmtDur(r.trabalhadoUltima))
+	var notices []string
+	if reused {
+		var times []string
+		for _, p := range punches {
+			times = append(times, fmtTime(p))
+		}
+		notices = append(notices, tr("notice.reused", strings.Join(times, " ")))
 	}
-	linha("Trabalhado até agora", fmtDur(r.trabalhadoAgora))
+	if r.assumedLunch {
+		notices = append(notices, tr("notice.assumed_lunch", fmtTime(assumedLunchStart), fmtTime(assumedLunchEnd)))
+	}
+	if r.onBreak {
+		notices = append(notices, tr("notice.on_break", fmtTime(last), fmtTime(now)))
+	}
+	if r.onLunch {
+		notices = append(notices, tr("notice.lunch_end", fmtTime(r.lunchEnd), fmtDur(minimumBreak)))
+	}
 
-	var totalIntervalo time.Duration
-	var detalhes []string
-	for _, iv := range intervalos {
-		totalIntervalo += iv.fim - iv.inicio
-		detalhes = append(detalhes, fmtHora(iv.inicio)+"–"+fmtHora(iv.fim))
+	// ---- Output ----
+	if len(punches) > 1 {
+		printLine(tr("label.worked_until", fmtTime(last)), fmtDur(r.workedUntilLast))
 	}
-	if len(intervalos) > 0 {
-		txt := fmt.Sprintf("%s (%s)", fmtDur(totalIntervalo), strings.Join(detalhes, ", "))
-		if presumido {
-			txt += " [presumido]"
+	printLine(tr("label.worked_until_now"), fmtDur(r.workedUntilNow))
+
+	var totalBreak time.Duration
+	var details []string
+	for _, b := range r.breaks {
+		totalBreak += b.end - b.start
+		details = append(details, fmtTime(b.start)+"–"+fmtTime(b.end))
+	}
+	if len(r.breaks) > 0 {
+		text := fmt.Sprintf("%s (%s)", fmtDur(totalBreak), strings.Join(details, ", "))
+		if r.assumedLunch {
+			text += tr("value.assumed")
 		}
-		if totalIntervalo < intervaloMinimo {
-			txt += fmt.Sprintf(" (abaixo do mínimo de %s)", fmtDur(intervaloMinimo))
+		if totalBreak < minimumBreak {
+			text += tr("value.below_minimum", fmtDur(minimumBreak))
 		}
-		rotulo := "Intervalo"
-		if len(intervalos) > 1 {
-			rotulo = "Intervalos"
+		label := tr("label.break")
+		if len(r.breaks) > 1 {
+			label = tr("label.breaks")
 		}
-		linha(rotulo, txt)
+		printLine(label, text)
 	} else {
-		linha("Intervalo", "nenhum")
+		printLine(tr("label.break"), tr("value.no_break"))
 	}
 
-	linha("Saída prevista", fmtHora(saida))
-	if falta := saida - agora; falta >= 0 {
-		linha("Faltam", fmt.Sprintf("%s  (agora %s)", fmtDur(falta), fmtHora(agora)))
+	printLine(tr("label.expected_exit"), fmtExit(r.exit))
+	if remaining := r.exit - now; remaining >= 0 {
+		printLine(tr("label.remaining"), tr("value.with_now", fmtDur(remaining), fmtTime(now)))
 	} else {
-		linha("Hora extra", fmt.Sprintf("%s  (agora %s)", fmtDur(-falta), fmtHora(agora)))
+		printLine(tr("label.overtime"), tr("value.with_now", fmtDur(-remaining), fmtTime(now)))
 	}
-	linha("Saldo se sair às "+fmtHora(agora), fmtSaldo(agora-saida))
+	printLine(tr("label.balance", fmtTime(now)), fmtBalance(now-r.exit))
 
-	for _, a := range avisos {
-		fmt.Println("* " + a)
+	for _, n := range notices {
+		fmt.Println("* " + n)
 	}
 }
 
-// ---- Persistência das últimas marcações ----
+// ---- Last punches persistence ----
 
-type ultimoRegistro struct {
-	Data      string   `json:"data"` // AAAA-MM-DD
-	Marcacoes []string `json:"marcacoes"`
+// lastRecord keeps the original JSON keys (and file name) so that files saved
+// by previous versions remain readable.
+type lastRecord struct {
+	Date    string   `json:"data"` // YYYY-MM-DD
+	Punches []string `json:"marcacoes"`
 }
 
-func arquivoUltimo() (string, error) {
-	dir, err := os.UserConfigDir() // ~/.config no Linux
+func lastRecordPath() (string, error) {
+	dir, err := os.UserConfigDir() // ~/.config on Linux
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, "ponto", "ultimo.json"), nil
 }
 
-func hoje() string {
+func today() string {
 	return time.Now().Format("2006-01-02")
 }
 
-func salvarUltimas(m []time.Duration) error {
-	caminho, err := arquivoUltimo()
+func saveLastPunches(punches []time.Duration) error {
+	path, err := lastRecordPath()
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(caminho), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	reg := ultimoRegistro{Data: hoje()}
-	for _, h := range m {
-		reg.Marcacoes = append(reg.Marcacoes, fmtHora(h))
+	rec := lastRecord{Date: today()}
+	for _, p := range punches {
+		rec.Punches = append(rec.Punches, fmtTime(p))
 	}
-	dados, err := json.MarshalIndent(reg, "", "  ")
+	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(caminho, dados, 0o644)
+	return os.WriteFile(path, data, 0o644)
 }
 
-func carregarUltimas() ([]string, error) {
-	caminho, err := arquivoUltimo()
+func loadLastPunches() ([]string, error) {
+	path, err := lastRecordPath()
 	if err != nil {
 		return nil, err
 	}
-	dados, err := os.ReadFile(caminho)
+	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return nil, fmt.Errorf("nenhuma marcação salva ainda; informe os horários")
+		return nil, errors.New(tr("error.no_saved_punches"))
 	}
 	if err != nil {
 		return nil, err
 	}
-	var reg ultimoRegistro
-	if err := json.Unmarshal(dados, &reg); err != nil || len(reg.Marcacoes) == 0 {
-		return nil, fmt.Errorf("arquivo %s inválido; informe os horários", caminho)
+	var rec lastRecord
+	if err := json.Unmarshal(data, &rec); err != nil || len(rec.Punches) == 0 {
+		return nil, errors.New(tr("error.invalid_file", path))
 	}
-	if reg.Data != hoje() {
-		d, _ := time.Parse("2006-01-02", reg.Data)
-		return nil, fmt.Errorf("últimas marcações são de %s; informe as de hoje", d.Format("02/01"))
+	if rec.Date != today() {
+		d, _ := time.Parse("2006-01-02", rec.Date)
+		return nil, errors.New(tr("error.outdated_punches", d.Format(tr("date.day_month"))))
 	}
-	return reg.Marcacoes, nil
+	return rec.Punches, nil
 }
 
-// separarArgs permite parâmetros em qualquer posição: o pacote flag para no
-// primeiro argumento que não é parâmetro, então guardamos esse argumento e
-// continuamos lendo o restante.
-func separarArgs(fs *flag.FlagSet, args []string) []string {
-	var horarios []string
+// splitArgs allows flags in any position: the flag package stops at the first
+// non-flag argument, so we store that argument and keep reading the rest.
+func splitArgs(fs *flag.FlagSet, args []string) []string {
+	var times []string
 	for {
 		fs.Parse(args)
 		args = fs.Args()
 		if len(args) == 0 {
-			return horarios
+			return times
 		}
-		horarios = append(horarios, args[0])
+		times = append(times, args[0])
 		args = args[1:]
 	}
 }
 
-// resultado reúne tudo o que é exibido, para facilitar os testes.
-type resultado struct {
-	trabalhadoUltima time.Duration // trabalhado até a última marcação
-	trabalhadoAgora  time.Duration
-	intervalos       []bloco
-	saida            time.Duration
-	presumido        bool // almoço presumido (só 1 marcação)
-	emPausa          bool // número par de marcações
+// result gathers everything that is displayed, to make testing easier.
+type result struct {
+	workedUntilLast time.Duration // worked until the last punch
+	workedUntilNow  time.Duration
+	breaks          []block
+	exit            time.Duration
+	assumedLunch    bool          // only 1 punch, lunch not registered yet
+	onBreak         bool          // even number of punches
+	onLunch         bool          // exactly 2 punches: out for lunch
+	lunchEnd        time.Duration // earliest return from lunch (only if onLunch)
 }
 
-// calcular aplica as regras às marcações reais e ao horário atual.
-func calcular(marcacoes []time.Duration, agora time.Duration) resultado {
-	r := resultado{
-		trabalhadoUltima: trabalhadoAte(marcacoes, marcacoes[len(marcacoes)-1]),
-		trabalhadoAgora:  trabalhadoAte(marcacoes, agora),
+// calculate applies the rules to the actual punches and the current time.
+func calculate(punches []time.Duration, now time.Duration) result {
+	last := punches[len(punches)-1]
+	r := result{
+		workedUntilLast: workedUntil(punches, last),
+		workedUntilNow:  workedUntil(punches, now),
 	}
-	calc := append([]time.Duration{}, marcacoes...) // marcações usadas no cálculo
+	calc := append([]time.Duration{}, punches...) // punches used in the calculation
 	switch {
-	case len(marcacoes) == 1 && marcacoes[0] < almocoPresumidoInicio:
-		calc = []time.Duration{marcacoes[0], almocoPresumidoInicio, almocoPresumidoFim}
-		r.presumido = true
-	case len(marcacoes)%2 == 0:
-		calc = append(calc, agora)
-		r.emPausa = true
+	case len(punches) == 1 && punches[0] < assumedLunchStart:
+		calc = []time.Duration{punches[0], assumedLunchStart, assumedLunchEnd}
+		r.assumedLunch = true
+	case len(punches)%2 == 0:
+		calc = append(calc, now)
+		r.onBreak = true
 	}
-	blocos, intervalos := montarBlocos(calc)
-	r.intervalos = intervalos
-	r.saida = calcularSaida(blocos)
+	if len(punches) == 2 {
+		r.onLunch = true
+		r.lunchEnd = last + minimumBreak
+	}
+	work, breaks := buildBlocks(calc)
+	r.breaks = breaks
+	r.exit = calculateExit(work)
 	return r
 }
 
-// montarBlocos separa as marcações em blocos de trabalho (E→S) e intervalos (S→E).
-// Com quantidade ímpar, o último bloco fica aberto.
-func montarBlocos(m []time.Duration) (trabalho, intervalos []bloco) {
-	for i := 0; i < len(m); i += 2 {
-		if i+1 < len(m) {
-			trabalho = append(trabalho, bloco{inicio: m[i], fim: m[i+1]})
+// buildBlocks splits the punches into work blocks (in→out) and breaks (out→in).
+// With an odd number of punches, the last block is left open.
+func buildBlocks(punches []time.Duration) (work, breaks []block) {
+	for i := 0; i < len(punches); i += 2 {
+		if i+1 < len(punches) {
+			work = append(work, block{start: punches[i], end: punches[i+1]})
 		} else {
-			trabalho = append(trabalho, bloco{inicio: m[i], aberto: true})
+			work = append(work, block{start: punches[i], open: true})
 		}
 	}
-	for i := 1; i+1 < len(m); i += 2 {
-		intervalos = append(intervalos, bloco{inicio: m[i], fim: m[i+1]})
+	for i := 1; i+1 < len(punches); i += 2 {
+		breaks = append(breaks, block{start: punches[i], end: punches[i+1]})
 	}
 	return
 }
 
-func calcularSaida(blocos []bloco) time.Duration {
-	var acumulado time.Duration
-	for _, b := range blocos {
-		if b.aberto {
-			return b.inicio + (jornada - acumulado)
+func calculateExit(work []block) time.Duration {
+	var total time.Duration
+	for _, b := range work {
+		if b.open {
+			return b.start + (workday - total)
 		}
-		dur := b.fim - b.inicio
-		if acumulado+dur >= jornada {
-			return b.inicio + (jornada - acumulado)
+		dur := b.end - b.start
+		if total+dur >= workday {
+			return b.start + (workday - total)
 		}
-		acumulado += dur
+		total += dur
 	}
-	// Não deve acontecer (sempre há um bloco aberto no cálculo)
-	return blocos[len(blocos)-1].fim
+	// Should not happen (the calculation always has an open block)
+	return work[len(work)-1].end
 }
 
-// trabalhadoAte soma o tempo trabalhado pelas marcações reais até o instante t.
-func trabalhadoAte(m []time.Duration, t time.Duration) time.Duration {
+// workedUntil sums the time worked according to the actual punches up to t.
+func workedUntil(punches []time.Duration, t time.Duration) time.Duration {
 	var total time.Duration
-	for i := 0; i < len(m); i += 2 {
-		inicio := m[i]
-		fim := t
-		if i+1 < len(m) && m[i+1] < t {
-			fim = m[i+1]
+	for i := 0; i < len(punches); i += 2 {
+		start := punches[i]
+		end := t
+		if i+1 < len(punches) && punches[i+1] < t {
+			end = punches[i+1]
 		}
-		if fim > inicio {
-			total += fim - inicio
+		if end > start {
+			total += end - start
 		}
 	}
 	return total
 }
 
-func parseMarcacoes(args []string) ([]time.Duration, error) {
+func parsePunches(args []string) ([]time.Duration, error) {
 	var out []time.Duration
 	for _, a := range args {
-		for _, p := range strings.Fields(a) { // aceita também "07:44 12:43" entre aspas
-			h, err := parseHora(p)
+		for _, s := range strings.Fields(a) { // also accepts a quoted "07:44 12:43"
+			p, err := parseTime(s)
 			if err != nil {
 				return nil, err
 			}
-			if len(out) > 0 && h <= out[len(out)-1] {
-				return nil, fmt.Errorf("marcações fora de ordem: %s vem depois de %s", fmtHora(h), fmtHora(out[len(out)-1]))
+			if len(out) > 0 && p <= out[len(out)-1] {
+				return nil, errors.New(tr("error.out_of_order", fmtTime(p), fmtTime(out[len(out)-1])))
 			}
-			out = append(out, h)
+			out = append(out, p)
 		}
 	}
 	return out, nil
 }
 
-func parseHora(s string) (time.Duration, error) {
-	partes := strings.Split(s, ":")
-	if len(partes) != 2 {
-		return 0, fmt.Errorf("horário inválido %q (use HH:MM)", s)
+func parseTime(s string) (time.Duration, error) {
+	parts := strings.Split(s, ":")
+	if len(parts) != 2 {
+		return 0, errors.New(tr("error.invalid_time", s))
 	}
-	h, err1 := strconv.Atoi(partes[0])
-	m, err2 := strconv.Atoi(partes[1])
-	if err1 != nil || err2 != nil || h < 0 || h > 23 || m < 0 || m > 59 || len(partes[1]) != 2 {
-		return 0, fmt.Errorf("horário inválido %q (use HH:MM)", s)
+	h, err1 := strconv.Atoi(parts[0])
+	m, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil || h < 0 || h > 23 || m < 0 || m > 59 || len(parts[1]) != 2 {
+		return 0, errors.New(tr("error.invalid_time", s))
 	}
 	return hm(h, m), nil
 }
 
-func agoraAtual() time.Duration {
+func currentTime() time.Duration {
 	n := time.Now()
 	return hm(n.Hour(), n.Minute())
 }
@@ -329,9 +338,14 @@ func hm(h, m int) time.Duration {
 	return time.Duration(h)*time.Hour + time.Duration(m)*time.Minute
 }
 
-func fmtHora(d time.Duration) string {
+func fmtTime(d time.Duration) string {
 	min := int(d.Minutes())
 	return fmt.Sprintf("%02d:%02d", min/60, min%60)
+}
+
+// fmtExit formats the exit time with its tolerance range: 17:06 (16:56 - 17:16).
+func fmtExit(d time.Duration) string {
+	return fmt.Sprintf("%s (%s - %s)", fmtTime(d), fmtTime(d-exitTolerance), fmtTime(d+exitTolerance))
 }
 
 func fmtDur(d time.Duration) string {
@@ -347,8 +361,8 @@ func fmtDur(d time.Duration) string {
 	}
 }
 
-// fmtSaldo formata com sinal: +45min, -1h15, 0min.
-func fmtSaldo(d time.Duration) string {
+// fmtBalance formats with a sign: +45min, -1h15, 0min.
+func fmtBalance(d time.Duration) string {
 	switch {
 	case d > 0:
 		return "+" + fmtDur(d)
@@ -359,15 +373,15 @@ func fmtSaldo(d time.Duration) string {
 	}
 }
 
-func linha(rotulo, valor string) {
-	pontos := 28 - len([]rune(rotulo))
-	if pontos < 3 {
-		pontos = 3
+func printLine(label, value string) {
+	dots := 28 - len([]rune(label))
+	if dots < 3 {
+		dots = 3
 	}
-	fmt.Printf("%s %s %s\n", rotulo, strings.Repeat(".", pontos), valor)
+	fmt.Printf("%s %s %s\n", label, strings.Repeat(".", dots), value)
 }
 
-func erro(msg string) {
-	fmt.Fprintln(os.Stderr, "erro: "+msg)
+func fail(msg string) {
+	fmt.Fprintln(os.Stderr, tr("error.prefix", msg))
 	os.Exit(1)
 }
