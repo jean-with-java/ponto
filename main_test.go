@@ -66,6 +66,12 @@ func TestFmtDur(t *testing.T) {
 	}
 }
 
+func TestFmtRange(t *testing.T) {
+	if got, want := fmtRange(h("12:00"), h("12:30")), "12:00 - 12:30"; got != want {
+		t.Errorf("fmtRange = %s; want %s", got, want)
+	}
+}
+
 func TestFmtExit(t *testing.T) {
 	if got, want := fmtExit(h("17:06")), "17:06 (16:56 - 17:16)"; got != want {
 		t.Errorf("fmtExit = %s; want %s", got, want)
