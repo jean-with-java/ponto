@@ -18,5 +18,5 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      - name: Testes
+      - name: Tests
         run: go test ./...

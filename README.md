@@ -41,8 +41,9 @@ ponto 07:44 12:43 13:19
 Trabalhado até 13:19 ........ 4h59
 Trabalhado até agora ........ 6h48
 Intervalo ................... 36min (12:43–13:19)
-Saída prevista .............. 16:20
+Saída prevista .............. 16:20 (16:10 - 16:30)
 Faltam ...................... 1h12  (agora 15:08)
+Saldo se sair às 15:08 ...... -1h12
 ```
 
 Sem argumentos, reaproveita as últimas marcações válidas do dia:
@@ -55,10 +56,16 @@ ponto
 
 - Jornada de 8h.
 - Intervalo mínimo de 30min (apenas informativo).
+- A saída prevista mostra entre parênteses a tolerância de 10min para mais ou para menos.
 - Com 1 marcação, considera almoço das 12:00 às 12:30.
 - Com número par de marcações (em pausa), considera retorno no horário atual.
+- Com 2 marcações, informa o horário mínimo de retorno do almoço (30min após a saída).
 - `-agora HH:MM` (ou `-saida HH:MM`) simula o horário atual / de saída e mostra o saldo (horas negativas ou extras).
 - Parâmetros podem vir em qualquer posição: `ponto 09:39 12:32 13:08 -saida 17:00`.
+
+## Textos da interface
+
+O código é em inglês; os textos exibidos ficam em [`locales/pt-BR.json`](locales/pt-BR.json), embutido no binário na compilação.
 
 ## Testes
 

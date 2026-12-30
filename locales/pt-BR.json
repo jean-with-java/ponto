@@ -1,0 +1,36 @@
+{
+  "date.day_month": "02/01",
+
+  "flag.now": "simula o horário atual (HH:MM)",
+  "flag.exit": "simula o horário de saída (HH:MM); mesmo que -agora",
+  "usage": "uso: ponto [-agora|-saida HH:MM] [HH:MM ...]\nexemplo: ponto 07:44 12:43 13:19\nsem horários: reutiliza as últimas marcações válidas de hoje",
+
+  "error.prefix": "erro: %s",
+  "error.invalid_now": "valor inválido em -agora: %s",
+  "error.last_punch_after_now": "a última marcação (%s) é posterior ao horário atual (%s)",
+  "error.no_saved_punches": "nenhuma marcação salva ainda; informe os horários",
+  "error.invalid_file": "arquivo %s inválido; informe os horários",
+  "error.outdated_punches": "últimas marcações são de %s; informe as de hoje",
+  "error.out_of_order": "marcações fora de ordem: %s vem depois de %s",
+  "error.invalid_time": "horário inválido %q (use HH:MM)",
+  "warning.save_failed": "aviso: não foi possível salvar as marcações: %s",
+
+  "notice.reused": "Usando as últimas marcações de hoje: %s",
+  "notice.assumed_lunch": "Almoço ainda não marcado: cálculo considera intervalo de %s a %s.",
+  "notice.on_break": "Em pausa desde %s: cálculo considera que você volta agora (%s).",
+  "notice.lunch_end": "Almoço se encerra às %s (%s)",
+
+  "label.worked_until": "Trabalhado até %s",
+  "label.worked_until_now": "Trabalhado até agora",
+  "label.break": "Intervalo",
+  "label.breaks": "Intervalos",
+  "label.expected_exit": "Saída prevista",
+  "label.remaining": "Faltam",
+  "label.overtime": "Hora extra",
+  "label.balance": "Saldo se sair às %s",
+
+  "value.no_break": "nenhum",
+  "value.assumed": " [presumido]",
+  "value.below_minimum": " (abaixo do mínimo de %s)",
+  "value.with_now": "%s  (agora %s)"
+}
