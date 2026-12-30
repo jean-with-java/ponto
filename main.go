@@ -103,7 +103,7 @@ func main() {
 	var details []string
 	for _, b := range r.breaks {
 		totalBreak += b.end - b.start
-		details = append(details, fmtTime(b.start)+"–"+fmtTime(b.end))
+		details = append(details, fmtRange(b.start, b.end))
 	}
 	if len(r.breaks) > 0 {
 		text := fmt.Sprintf("%s (%s)", fmtDur(totalBreak), strings.Join(details, ", "))
@@ -343,9 +343,14 @@ func fmtTime(d time.Duration) string {
 	return fmt.Sprintf("%02d:%02d", min/60, min%60)
 }
 
+// fmtRange formats a time range: 12:00 - 12:30.
+func fmtRange(start, end time.Duration) string {
+	return fmtTime(start) + " - " + fmtTime(end)
+}
+
 // fmtExit formats the exit time with its tolerance range: 17:06 (16:56 - 17:16).
 func fmtExit(d time.Duration) string {
-	return fmt.Sprintf("%s (%s - %s)", fmtTime(d), fmtTime(d-exitTolerance), fmtTime(d+exitTolerance))
+	return fmt.Sprintf("%s (%s)", fmtTime(d), fmtRange(d-exitTolerance, d+exitTolerance))
 }
 
 func fmtDur(d time.Duration) string {

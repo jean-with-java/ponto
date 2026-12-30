@@ -40,7 +40,7 @@ ponto 07:44 12:43 13:19
 ```
 Trabalhado até 13:19 ........ 4h59
 Trabalhado até agora ........ 6h48
-Intervalo ................... 36min (12:43–13:19)
+Intervalo ................... 36min (12:43 - 13:19)
 Saída prevista .............. 16:20 (16:10 - 16:30)
 Faltam ...................... 1h12  (agora 15:08)
 Saldo se sair às 15:08 ...... -1h12
